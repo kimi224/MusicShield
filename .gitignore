@@ -1,0 +1,47 @@
+# Local configuration and secrets
+local.properties
+*.keystore
+*.jks
+key.properties
+secrets.properties
+.env
+.env.*
+!.env.example
+
+# Android / Gradle / IDE
+.gradle/
+.idea/
+*.iml
+build/
+out/
+captures/
+.externalNativeBuild/
+.cxx/
+.cxx*
+
+# Build artifacts and proprietary APKs (never commit vendor APKs)
+*.apk
+*.apks
+*.aab
+*.dex
+*.odex
+*.oat
+
+# Recon dumps, screenshots, recordings and local work notes
+recon/
+artifacts/
+tmp/
+*.log
+.workbuddy/
+
+# Python tooling (benchmarks / recon scripts)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# OS files
+.DS_Store
+Thumbs.db

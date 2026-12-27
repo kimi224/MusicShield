@@ -2,9 +2,30 @@
 
 面向 Android 的本地广告自动关闭工具：**Kotlin + AccessibilityService**。当前面向 OPPO/ColorOS 系统「音乐」（`com.heytap.music`）的免费畅听弹窗、开屏“跳过”和误触外跳场景，针对**个人自用**场景调优。
 
-> **当前状态：Private · 自用验证完成**
->
-> 已通过 48 项单元测试、Debug/Release Lint、多轮独立代码审查与 OPPO 真机验收；开源许可证与公开发布说明在后续开源准备提交中补齐。
+## 自用声明（重要，使用前必读）
+
+**本项目是作者为自己手机编写的“自用”工具，不保证在其他用户的手机或环境中一定能正确运行、达到相同效果或不会产生误操作。**
+
+- 规则与参数仅针对作者个人的 **OPPO Reno13 / ColorOS 16 / 系统「音乐」`40.17.7.1`** 实测调优；换一台手机、换一个系统版本、换一个「音乐」App 版本，都可能出现漏关、误关、无法拦截跳转或需要自行修改规则的情况。
+- 本工具依赖 Android **无障碍服务（AccessibilityService）** 读取窗口控件并模拟点击，属于高敏感系统能力。请只在充分理解其权限含义、愿意自行承担风险的前提下安装与开启。
+- 软件按“现状”（AS IS）提供，不提供任何明示或暗示的担保；因使用、误用或适配差异导致的任何问题（包括但不限于误点击、账号异常、数据丢失），作者概不负责（详见 `LICENSE`）。
+- 仓库中的性能指标与拦截数据均来自作者单台设备的特定测试条件，不构成对其他设备的效果承诺。
+
+## 直接下载预编译安装包（GitHub Releases）
+
+不想自己编译的用户，可直接在 GitHub Releases 页面下载作者打包好的安装包：
+
+- 下载入口：<https://github.com/kimi224/MusicShield/releases/latest>
+- 附件说明：
+  - `MusicShield-v0.1.0.apk`：安装包（非 debuggable 构建，约 0.67 MB）
+  - `SHA256SUMS.txt`：安装包的 SHA-256 校验值
+
+**安装与校验方法**：
+1. 手机浏览器打开上面的链接下载 `MusicShield-v0.1.0.apk`，点击安装（首次需允许浏览器“安装未知来源应用”）。
+2. （可选）核对下载文件完整性：
+   - Windows PowerShell：`(Get-FileHash .\MusicShield-v0.1.0.apk -Algorithm SHA256).Hash.ToLower()`，与 `SHA256SUMS.txt` 内容对比；
+   - macOS / Linux：`sha256sum MusicShield-v0.1.0.apk`，与 `SHA256SUMS.txt` 内容对比。
+3. **签名与覆盖安装注意（重要）**：本 Release 附带的预编译 APK 使用**作者本机 debug 证书签名**，仅为了方便作者个人手机同签名覆盖升级（不是应用商店正式签名证书）。如果其他用户之后自己拉源码用自己电脑打包（`gradlew assembleDebug` 或默认 `assembleRelease`），你电脑生成的 debug 证书与作者不同，**不能直接覆盖安装本 Release 包**——需要先卸载本 Release 包再安装你自己打的包（卸载会清除开关设置，无障碍服务也需要重新开启）。追求完全自主可控的用户建议直接看下一节从源码构建。
 
 ## 真机与构建基线
 
@@ -26,9 +47,10 @@
 6. **意外激励兜底**：仅对非用户主动激励会话、位于该激励窗口首次出现起 **25 秒内**（不被倒计时事件续期）、且最近 6 秒无用户点击的激励窗口做有界尝试，绝不点击“立即前往/下载/领取”。
 7. **用户手动弹窗开关豁免**：手动点“关闭自动倒计时” → 该弹窗静默 30s；手动点“看视频/开通会员/免费畅听” → 短暂让行。
 
-## 安装到手机与首次开启无障碍
+## 从源码构建与安装到手机
 
-1. 构建并安装（需 JDK 17 与 Android SDK；SDK 路径写在未跟踪的 `local.properties` 的 `sdk.dir` 或环境变量 `ANDROID_HOME`）：
+1. 环境要求：JDK 17 与 Android SDK（SDK 路径写在本地未跟踪的 `local.properties` 的 `sdk.dir` 或环境变量 `ANDROID_HOME`；`local.properties` 不入库）。
+2. 构建、测试与安装：
 
 ```bash
 # Windows
@@ -40,13 +62,13 @@ gradlew.bat installRelease
 ./gradlew installRelease
 ```
 
-也可直接执行 `adb install -r app/build/outputs/apk/release/app-release.apk`（`dist/MusicShield.apk` 为本地打包副本目录，`dist/` 不入库）。
+也可直接执行 `adb install -r app/build/outputs/apk/release/app-release.apk`。构建产物 `app-release.apk`（非 debuggable，默认用本机 debug 证书签名）输出在 `app/build/outputs/apk/release/`。
 
-2. 开启无障碍：
+3. 开启无障碍：
    - 打开 MusicShield →「去开启无障碍服务」→ 点「MusicShield 广告自动关闭」→ 打开开关并允许。
    - 若提示“受限制的设置”或开关灰色点不动：点 MusicShield 里的「应用详情 / 放行受限设置」→ 应用详情页右上角「⋮」→「允许受限制的设置」，再回去开启。
    - ColorOS 16 实测说明：`adb shell appops set ... ACCESS_RESTRICTED_SETTINGS allow` 与 `pm grant ... WRITE_SECURE_SETTINGS` 均被系统拒绝（shell 无对应权限）；开发者调试时可用 ADB 合并写 `settings put secure enabled_accessibility_services`（先读取原值合并，切勿覆盖其他无障碍服务）和 `settings put secure accessibility_enabled 1` 启用。
-3. **首次绑定可能有延迟**：侧载后首次绑定可能被 ColorOS 安全扫描延迟数分钟（本次实测首次约 4.7 分钟才回调 `onServiceConnected`）；首次信任建立后，后续开关切换或覆盖安装的重绑定通常在 **3 秒内**完成。
+4. **首次绑定可能有延迟**：侧载后首次绑定可能被 ColorOS 安全扫描延迟数分钟（本次实测首次约 4.7 分钟才回调 `onServiceConnected`）；首次信任建立后，后续开关切换或覆盖安装的重绑定通常在 **3 秒内**完成。
 
 ## 人工手动介入：什么时候需要、具体怎么做（重要）
 
@@ -143,13 +165,20 @@ app/src/main/java/io/github/kimi224/musicshield/
 ## 已知自用低风险边界（明确接受）
 
 - 规则基于 `com.heytap.music` `40.17.7.1` 与 ColorOS 16 实测；其他 ROM、其他音乐 App 或未来版本不保证一致表现。
-- Release 构建默认使用本机 `debug` 签名配置（非 debuggable），便于个人自用同签名覆盖升级；签名密钥只存在本机，不进入仓库。
+- Release 构建默认使用本机 `debug` 签名配置（非 debuggable），便于个人自用同签名覆盖升级；签名密钥只存在本机，不进入仓库。正式分发建议自行配置独立签名。
 - 会话内统计在服务进程重启后清零（纯内存设计）。
 - 外部窗口类名提示缓存可能被同包随后的弹窗类名覆盖；桌面“持续停留确认撤防”在桌面候选瞬时切走后需下一次目标窗口事件刷新（用户在桌面真实点击本身已即时撤防）。
+
+## 许可证与第三方声明
+
+- 本项目采用 **MIT License** 开源，全文见 [`LICENSE`](./LICENSE)。
+- 运行时打包进 APK 的外部库仅有 Kotlin 标准库（Apache-2.0）；不依赖任何第三方 Android UI、网络或广告库。
+- 单元测试使用 JUnit 4（EPL-1.0），仅在本地开发测试时使用，**不打包进 APK**。
+- 本项目与 OPPO、欢太（HeyTap）或「音乐」App 官方无任何隶属或授权关系；相关包名与控件 ID 仅用于本地无障碍识别适配。
 
 ## 仓库安全约定（`.gitignore` 排除）
 
 - 签名文件（`*.keystore`、`*.jks`、`key.properties`）与 `local.properties`
-- 构建产物、`dist/` 与厂商 APK / DEX / 反编译文件
+- 构建产物、`dist/` 与厂商 APK / DEX / 反编译文件（供用户下载的安装包通过 GitHub Releases 附件发布，不提交进 Git 源码树）
 - 根目录图片/录屏、`screenshots/`、`recordings/`、各类 UI dump XML 与 `*.log`
 - 本地 AI 工具工作记录（`.workbuddy/`）

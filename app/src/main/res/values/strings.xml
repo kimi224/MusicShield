@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MusicShield</string>
+    <string name="accessibility_service_label">MusicShield 广告自动关闭</string>
+    <string name="accessibility_service_description">在本地自动识别并关闭音乐等指定应用的开屏与免费畅听弹窗广告，拦截误触外跳。不联网，不上传任何界面内容。</string>
+    <string name="header_title">MusicShield 广告盾</string>
+    <string name="header_subtitle">本地无障碍服务 · 不申请联网权限 · 不存储屏幕内容</string>
+    <string name="btn_accessibility">去开启无障碍服务</string>
+    <string name="btn_app_settings">应用详情 / 放行受限设置</string>
+    <string name="btn_open_music">打开音乐实测</string>
+    <string name="btn_clear_stats">清空统计</string>
+    <string name="section_switches">防护开关</string>
+    <string name="sw_target_music">目标应用：音乐（com.heytap.music）</string>
+    <string name="sw_promo_modal">直接关闭免费畅听弹窗（点 ×，同手动关闭）</string>
+    <string name="sw_splash_skip">自动点击开屏“跳过”</string>
+    <string name="sw_jump_guard">拦截误触外跳并自动返回</string>
+    <string name="sw_reward_exit">未主动点击却进入激励视频时尝试退出</string>
+    <string name="section_history">最近动作记录（仅内存）</string>
+    <string name="status_enabled_connected">无障碍状态：已开启，服务运行中</string>
+    <string name="status_enabled_not_bound">无障碍状态：已在设置中启用，服务尚未绑定（可重开开关）</string>
+    <string name="status_disabled">无障碍状态：未开启（点下方按钮前往开启）</string>
+    <string name="status_hint">提示：若系统提示“受限制的设置”，请点“应用详情 / 放行受限设置”，右上角菜单选择“允许受限制的设置”后再开启无障碍。</string>
+    <string name="stats_summary_format">本次会话成功确认关闭：%1$d 次\n最近一次关闭耗时（广告出现→消失）：%2$s</string>
+    <string name="stats_ms_value">%1$d ms</string>
+    <string name="stats_ms_none">暂无</string>
+    <string name="history_empty">暂无动作记录</string>
+    <string name="toast_target_not_installed">未找到音乐应用</string>
+    <string name="history_row_format">%1$s\n%2$s</string>
+</resources>

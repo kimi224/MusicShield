@@ -1,42 +1,155 @@
 # MusicShield
 
-面向 Android 的本地广告自动关闭/拦截工具。目标是：点开目标 App 后，尽量在广告被看见或误触跳转之前完成关闭或返回。
+面向 Android 的本地广告自动关闭工具：**Kotlin + AccessibilityService**。当前面向 OPPO/ColorOS 系统「音乐」（`com.heytap.music`）的免费畅听弹窗、开屏“跳过”和误触外跳场景，针对**个人自用**场景调优。
 
-> **当前状态：Private · 技术选型与真机摸排阶段**
+> **当前状态：Private · 自用验证完成**
 >
-> 在所有功能、测试、隐私合规与许可证检查完成之前，本仓库保持私有，暂不公开发布。
+> 已通过 48 项单元测试、Debug/Release Lint、多轮独立代码审查与 OPPO 真机验收；开源许可证与公开发布说明在后续开源准备提交中补齐。
 
-## 真机基线
+## 真机与构建基线
 
-- 设备：OPPO Reno13（PKM110）
-- 系统：ColorOS 16.0.x / Android 16（SDK 36）
-- 初始目标 App：系统「音乐」（包名与广告特征以真机摸排结论为准）
+- 验证设备：OPPO Reno13（PKM110），ColorOS 16 / Android 16（SDK 36），无需 Root、无需 Shizuku
+- 目标应用：系统「音乐」`com.heytap.music`（实测版本 `40.17.7.1`，`com.allsaints.*` 架构）
+- 构建环境：JDK 17，Gradle 8.7（Wrapper，已配置官方 SHA-256 校验），AGP 8.6.1，Kotlin 1.9.25，compileSdk 35 / minSdk 26 / targetSdk 35，buildTools 36.0.0
+- 运行时依赖：**不依赖任何第三方 Android UI/网络库**，不申请 `INTERNET` 权限
 
-## 设计原则（草案）
+## 行为说明
 
-1. **本地优先**：界面树分析、规则匹配与点击均在手机本地完成，不上传屏幕截图、UI 树或用户歌单。
-2. **白名单范围**：默认只处理用户明确指定的应用，避免误关系统对话框、支付页面或正常功能弹窗。
-3. **防误触跳转优先**：广告出现后先判断跳转风险；必要时优先拦截跳转或立即返回，再精确点击关闭控件。
-4. **规则可审计、可热更新**：广告特征规则与主程序解耦，便于随目标 App 版本迭代维护。
-5. **不依赖云端识图作为主链路**：主路径使用结构化控件信息与事件驱动回调，降低延迟与耗电；图像识别仅作为特定场景的补充。
+1. **免费畅听弹窗（直接点 ×）**：先找可见且 bounds 合法的强锚点（`id/btnChangeAuto`）或可见文本锚点（如“关闭自动倒计时”“后看视频”“再看一条广告”等），用可见弹窗内容节点构成弹窗包络，只在包络范围内按优先级匹配候选关闭 ID（`id/close`、`id/ivClose`、`id/ivCloseCongratulation`、`id/btnCancel`、`id/btnClose`、`id/ibClose`），且要求目标节点面积 ≤ 屏幕 12%。仅对前台活跃/聚焦窗口生效。
+2. **开屏“跳过”**：只在屏幕四角窄带内匹配“跳过/跳过广告/跳过 N/3s跳过”等文本，且窗口需有广告上下文（开屏/广告 SDK Activity 类名、skip 类资源 ID 或“广告”角标之一）；排除新手引导等无广告上下文的“跳过”，排除激励类 Activity（类名含 `Reward`）及带激励任务文案的窗口。优先 `ACTION_CLICK`，非可点节点在 `bounds` 中心注入手势（绝不使用写死坐标）。
+3. **动作执行二次活体验证（点击目标与校验目标分离）**：`targetNodeIndex` 是执行 `ACTION_CLICK` 的窄可点节点，`verifyNodeIndex` 是候选关闭/跳过子节点本身。执行前分别 `refresh()` 并核对可见/可用、身份、中心偏差（≤40px）与手势点包含关系；任一失效返回 `TARGET_CHANGED` 走新鲜重扫，**绝不向旧坐标盲点手势**。
+4. **防跳转哨兵（Jump Guard）**：单 incident 状态机（`IDLE -> VERIFYING -> BACK_PENDING -> IDLE`），同一事件最多一次 BACK、一次拉回升级，定时器按单调 `incidentId` 失效；启动警戒窗（10s）与关闭后警戒窗（6s）使用独立截止时间。
+   - 先验证**真实前台窗口包名与类名**，不在事件层盲目返回；
+   - 权限控制器、安装器、设置、SystemUI、**电话/来电/电信/拨号、闹钟时钟**、桌面（持续停留 ≥700ms 确认）、本应用，以及类名命中权限、支付收银（`Payment`/`Cashier`/`Checkout`/`Wallet`/`PayActivity` 等）、锁屏/安装/来电/闹钟保护词的窗口**一律不碰**；
+   - 用户在 SystemUI、桌面或其他外部 App 内发生真实点击、打开通知或进入 Recents 时**立即撤防并取消在途救援**，直到下一次目标前台窗口打开才重新武装。
+5. **用户主动激励会话豁免**：明确的激励意图点击（激励按钮 ID、ID 含 `free`/`showad`/`watchad`/`reward` 或右上角入口区域点击）后 **6 秒内**拉起的激励窗口开启“用户主动激励会话”，直到返回主界面（`*MainActivity`）才结束。会话期间**所有自动关闭/跳过规则与 Jump Guard 全部暂停**，不抢用户主动看广告领权益的选择。
+6. **意外激励兜底**：仅对非用户主动激励会话、位于该激励窗口首次出现起 **25 秒内**（不被倒计时事件续期）、且最近 6 秒无用户点击的激励窗口做有界尝试，绝不点击“立即前往/下载/领取”。
+7. **用户手动弹窗开关豁免**：手动点“关闭自动倒计时” → 该弹窗静默 30s；手动点“看视频/开通会员/免费畅听” → 短暂让行。
 
-## 开源发布检查清单
+## 安装到手机与首次开启无障碍
 
-- [ ] 确定技术路线并完成最小可用版本（MVP）与真机回归测试
-- [ ] 明确开源许可证（建议候选：Apache-2.0 或 MIT）并加入 `LICENSE`
-- [ ] 补充隐私说明、无障碍权限用途说明与用户数据最小化说明
-- [ ] 清理全部本地路径、个人账号信息、设备标识、抓包数据与截图
-- [ ] 确认未提交任何厂商 APK、反编译产物、签名密钥、`local.properties` 或令牌
-- [ ] 确认第三方依赖许可证兼容并生成第三方声明（如适用）
-- [ ] 配置 GitHub Actions 构建与静态检查，确认发布包签名流程安全
-- [ ] 复核无协助绕过付费、刷量或侵犯第三方服务条款的功能说明
+1. 构建并安装（需 JDK 17 与 Android SDK；SDK 路径写在未跟踪的 `local.properties` 的 `sdk.dir` 或环境变量 `ANDROID_HOME`）：
 
-## 仓库安全约定
+```bash
+# Windows
+gradlew.bat testDebugUnitTest assembleRelease lintDebug lintRelease
+gradlew.bat installRelease
 
-以下内容永远不进入版本库（已由 `.gitignore` 约束）：
+# macOS / Linux
+./gradlew testDebugUnitTest assembleRelease lintDebug lintRelease
+./gradlew installRelease
+```
 
-- 签名文件（`*.keystore`、`*.jks`、`key.properties`）
-- Android 本机 SDK 路径配置（`local.properties`）
-- 厂商 APK / 反编译目录 / DEX 文件
-- 手机 UI 层级 dump、截图、录屏和日志（统一放在被忽略的本地目录）
+也可直接执行 `adb install -r app/build/outputs/apk/release/app-release.apk`（`dist/MusicShield.apk` 为本地打包副本目录，`dist/` 不入库）。
+
+2. 开启无障碍：
+   - 打开 MusicShield →「去开启无障碍服务」→ 点「MusicShield 广告自动关闭」→ 打开开关并允许。
+   - 若提示“受限制的设置”或开关灰色点不动：点 MusicShield 里的「应用详情 / 放行受限设置」→ 应用详情页右上角「⋮」→「允许受限制的设置」，再回去开启。
+   - ColorOS 16 实测说明：`adb shell appops set ... ACCESS_RESTRICTED_SETTINGS allow` 与 `pm grant ... WRITE_SECURE_SETTINGS` 均被系统拒绝（shell 无对应权限）；开发者调试时可用 ADB 合并写 `settings put secure enabled_accessibility_services`（先读取原值合并，切勿覆盖其他无障碍服务）和 `settings put secure accessibility_enabled 1` 启用。
+3. **首次绑定可能有延迟**：侧载后首次绑定可能被 ColorOS 安全扫描延迟数分钟（本次实测首次约 4.7 分钟才回调 `onServiceConnected`）；首次信任建立后，后续开关切换或覆盖安装的重绑定通常在 **3 秒内**完成。
+
+## 人工手动介入：什么时候需要、具体怎么做（重要）
+
+本工具开启后日常全自动运行，但在以下**明确场景**下需要人工介入。请按需对照处理。
+
+### 场景 1：误在多任务后台“划掉卡片”，或点了“强行停止”（最常见）
+
+- **现象**：重新打开 MusicShield 时，第一行显示 **「无障碍状态：未开启（点下方按钮前往开启）」**；去系统无障碍设置里看，MusicShield 的开关也被关掉了。
+- **原因**：在 ColorOS 上从多任务划掉卡片属于**强制停止（Force Stop）**（实测系统日志为 `Force stopping io.github.kimi224.musicshield ...: o-stop(40)`）。Android 安全机制会在应用被强杀后**自动撤销它的无障碍授权**（实测强杀后 39ms 内系统即删除授权并把 `accessibility_enabled` 置为 0）。
+  - 被强杀后的应用处于系统 stopped 状态，收不到开机广播、跑不了任何后台代码；无 Root 下也拿不到 `WRITE_SECURE_SETTINGS` 权限，因此**它无法自己复活并重开无障碍**（这是系统故意防恶意软件的机制）。
+- **人工介入步骤（约 30 秒）**：
+  1. 点开 **MusicShield** → 点「**去开启无障碍服务**」；
+  2. 点进「**MusicShield 广告自动关闭**」，重新打开开关，在系统确认框点「允许」；
+  3. 若开关点不动（受限制的设置）：按上一节方法在应用详情里「允许受限制的设置」后再打开；
+  4. 开启后**直接按 Home 键或返回键回桌面**，不要进多任务划它。
+- **备用方法（电脑在身边，不想手动拨开关时）**：
+
+```bash
+# 1. 先读原值，避免覆盖你已有的其他无障碍服务
+adb shell settings get secure enabled_accessibility_services
+# 2. 将本服务合并进冒号分隔列表（若原值为 null/空则直接写下面一行；若非空用冒号拼接两项）
+adb shell settings put secure enabled_accessibility_services "io.github.kimi224.musicshield/io.github.kimi224.musicshield.service.ShieldAccessibilityService"
+adb shell settings put secure accessibility_enabled 1
+```
+
+### 场景 2：首次开启后显示「已在设置中启用，服务尚未绑定」
+
+- **现象**：开关已经开了，但 MusicShield 第一行不是“服务运行中”，而是“已在设置中启用，服务尚未绑定”。
+- **原因与处理**：
+  1. **先看是否首次绑定的安全扫描延迟**：首次侧载绑定 ColorOS 可能要数分钟。让 MusicShield 保持在前台等一会儿，**退出 MusicShield 页面再重新点进来**看状态。
+     - 注意：当前版本第一行“无障碍状态”只在进入或切回页面（`onResume`）时刷新一次，**停留在页面上不会自动变字**；需要退出重进或切出去再切回来确认最新状态。
+  2. **超过 5 分钟仍未绑定**：到系统无障碍设置里把「MusicShield 广告自动关闭」开关**关掉再打开**一次；若仍不行，**重启一次手机**（重启后系统会为所有已授权的无障碍服务自动重新绑定，不需要插电脑）。
+
+### 场景 3：预防被后台清理误杀（一次配置，长期省心）
+
+- 退出 MusicShield 只按 **Home / 返回**回桌面，不划多任务卡片；
+- 打开多任务界面，长按 MusicShield 卡片（或点卡片菜单）→「**锁定**」，避免一键清理把它强杀；
+- 系统「设置 → 电池 / 耗电管理」中找到 MusicShield（或长按桌面图标进应用详情 → 耗电管理），设为「**不限制 / 允许后台运行**」。
+
+### 场景 4：「音乐」App 大版本更新后漏关、误关或想临时自己看广告
+
+MusicShield 设置页的所有开关都是**即时热生效**（写入 SharedPreferences 后服务立刻重载规则），人工介入不需要重启手机或重装：
+
+| 遇到的实际情况 | 手动操作（打开 MusicShield 切换对应开关） |
+| --- | --- |
+| 想自己看免费畅听广告领听歌时长，不想被直接点 × 关掉 | 临时关闭「**直接关闭免费畅听弹窗（点 ×）**」，看完后再开回；也可直接关闭总开关「**目标应用：音乐**」 |
+| 开屏“跳过”在某个新页面上误点了正常按钮 | 关闭「**自动点击开屏“跳过”**」，保留其他防护 |
+| 意外激励兜底误触了不想退的页面 | 关闭「**未主动点击却进入激励视频时尝试退出**」 |
+| 防外跳拉回应了自己主动点链接/分享的正常跳转 | 关闭「**拦截误触外跳并自动返回**」；临时这样用完后记得按需开回 |
+
+若新版本改了控件 ID 或文案锚点导致需要长期适配，规则集中在：
+
+- `app/src/main/java/io/github/kimi224/musicshield/rules/RuleModels.kt`
+- `app/src/main/java/io/github/kimi224/musicshield/rules/DefaultRules.kt`
+
+修改锚点/候选关闭 ID/保护关键词后，运行 `testDebugUnitTest` 验证并重新打包覆盖安装（`adb install -r` 同签名覆盖不丢开关设置）。
+
+### 场景 5：从冷门入口主动进激励广告，被误判成“自动弹出的激励”
+
+- 用户主动激励豁免依赖“激励意图点击后 6 秒内拉起激励窗口”。如果你从某个不带激励 ID、也不在右上角区域的冷门按钮点进去领奖励，它可能被当成非主动激励而被自动退出。
+- **介入方法**：想看完时，先临时关闭「未主动点击却进入激励视频时尝试退出」（必要时连同「自动点击开屏“跳过”」一起关），看完后重新打开；只要正常回到音乐主页（`*MainActivity`），主动激励会话标记也会自动清除。
+
+### 场景 6：广告按钮是纯画面自绘、读不到节点，或外跳闪一下
+
+- 如果某条广告的“× / 跳过”是直接画在视频或 Canvas 里、没有暴露给无障碍节点，本工具**宁可不点也不按固定屏幕坐标盲点**，这时需要**人工点一下**关闭。
+- Jump Guard 属于“外跳发生后立即 BACK/拉回”（无 Root 无法在 Intent 启动前拦截），外部页可能短暂闪一下；若当前不想拉回，手动关闭 Jump Guard 开关即可。
+
+## 安全与误触防护边界
+
+- **包名白名单与多窗口过滤**：`WindowScanner` 在遍历任何节点前强制检查 `root.packageName in enabledPackages` 且窗口为活跃/聚焦，非白名单窗口只回收不读取文本；单次全窗口扫描共享 25ms 总预算、单窗口最多 500 节点、最大深度 22。
+- **不跨线程传节点**：`onAccessibilityEvent` 在主线程仅提取字符串、windowId、整型坐标并立即回收 `event.source`；手势回调只把 Boolean 投递到 worker 线程。
+- **窄祖先点击约束**：只有面积 ≤ 目标 3 倍、宽度 ≤ 3 倍的可点击祖先才用于 `ACTION_CLICK`；全屏广告容器绝不会被当作关闭按钮。
+- **按 windowId 隔离的 Activity 类名缓存**：仅记录 Activity 形态类名（忽略 `Dialog`/`FrameLayout` 等容器），按 `windowId` 关联窗口，避免弹窗事件污染底层 Activity 判断。
+- **中断与重扫安全**：`onInterrupt` 递增 `generation` 并暂停，取消全部待执行重扫直到下一次目标 `WINDOW_STATE`；重扫单令牌合并，在场验证以 2.5s TTL 强制清理，**无永久自旋**。
+- **诚实指标**：只统计自动化真正发出动作且在 TTL 内连续消失 ≥60ms 的目标，不把用户手动关闭记为服务成果；统计与记录仅存内存（`allowBackup=false`），不持久化屏幕文本或截图。
+
+## 目录结构（按功能分包，单文件 ≤230 行）
+
+```text
+app/src/main/java/io/github/kimi224/musicshield/
+├── action/        # ActionLimiter（冷却、次数与全局频率限制）
+├── config/        # UserPreferences（SharedPreferences 开关与热更新）
+├── detector/      # PromoModalDetector / SplashSkipDetector / RewardExitDetector / AdDetector（纯 Kotlin）
+├── engine/        # EngineCoordinator / ActionDispatcher / GuardCoordinator / EnginePorts / SafetyFilters
+├── guard/         # JumpGuard（纯单 incident 状态机）
+├── model/         # NodeData / WindowSnapshot / RuleMatch（纯数据模型）
+├── monitor/       # AttemptVerificationTracker（TTL 有界在场验证）
+├── rules/         # RuleModels / DefaultRules（声明式规则参数）
+├── service/       # ShieldAccessibilityService / WindowScanner / AndroidActionSink / ScreenBoundsProvider 等
+├── stats/         # ActionHistory（仅内存环形记录）
+└── ui/            # MainActivity（轻量原生 View 设置页）
+```
+
+## 已知自用低风险边界（明确接受）
+
+- 规则基于 `com.heytap.music` `40.17.7.1` 与 ColorOS 16 实测；其他 ROM、其他音乐 App 或未来版本不保证一致表现。
+- Release 构建默认使用本机 `debug` 签名配置（非 debuggable），便于个人自用同签名覆盖升级；签名密钥只存在本机，不进入仓库。
+- 会话内统计在服务进程重启后清零（纯内存设计）。
+- 外部窗口类名提示缓存可能被同包随后的弹窗类名覆盖；桌面“持续停留确认撤防”在桌面候选瞬时切走后需下一次目标窗口事件刷新（用户在桌面真实点击本身已即时撤防）。
+
+## 仓库安全约定（`.gitignore` 排除）
+
+- 签名文件（`*.keystore`、`*.jks`、`key.properties`）与 `local.properties`
+- 构建产物、`dist/` 与厂商 APK / DEX / 反编译文件
+- 根目录图片/录屏、`screenshots/`、`recordings/`、各类 UI dump XML 与 `*.log`
 - 本地 AI 工具工作记录（`.workbuddy/`）

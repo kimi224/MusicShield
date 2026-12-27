@@ -31,6 +31,19 @@ captures/
 recon/
 artifacts/
 tmp/
+/dist/
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+/*.mp4
+/*.webm
+/*.3gp
+dump.xml
+*window_dump*.xml
+*uiautomator*.xml
+screenshots/
+recordings/
 *.log
 .workbuddy/
 

@@ -7,7 +7,7 @@
     <string name="header_subtitle">本地无障碍服务 · 不申请联网权限 · 不存储屏幕内容</string>
     <string name="btn_accessibility">去开启无障碍服务</string>
     <string name="btn_app_settings">应用详情 / 放行受限设置</string>
-    <string name="btn_open_music">打开音乐实测</string>
+    <string name="btn_open_music">进入音乐</string>
     <string name="btn_clear_stats">清空统计</string>
     <string name="section_switches">防护开关</string>
     <string name="sw_target_music">目标应用：音乐（com.heytap.music）</string>
@@ -26,4 +26,28 @@
     <string name="history_empty">暂无动作记录</string>
     <string name="toast_target_not_installed">未找到音乐应用</string>
     <string name="history_row_format">%1$s\n%2$s</string>
+    <string name="theme_to_light">切换为浅色主题</string>
+    <string name="theme_to_dark">切换为深色主题</string>
+    <string name="settings_title">设置</string>
+    <string name="svc_section_title">无障碍服务</string>
+    <string name="svc_short_connected">运行中</string>
+    <string name="svc_short_unbound">未绑定</string>
+    <string name="svc_short_off">未开启</string>
+    <string name="btn_acc_settings_short">无障碍设置</string>
+    <string name="btn_acc_go_short">去开启</string>
+    <string name="btn_app_details_short">应用详情</string>
+    <string name="restricted_hint_title">受限设置说明</string>
+    <string name="restricted_hint_body">若开关灰色点不动：点「应用详情」，右上角菜单选「允许受限制的设置」，再回来开启。</string>
+    <string name="rules_section_title">防护规则</string>
+    <string name="rule_help_cd">规则详细说明</string>
+    <string name="sw_short_target">目标应用：音乐</string>
+    <string name="sw_short_promo">关闭畅听弹窗</string>
+    <string name="sw_short_splash">开屏自动跳过</string>
+    <string name="sw_short_jump">误触外跳返回</string>
+    <string name="sw_short_reward">意外激励退出</string>
+    <string name="stats_section_title">本次会话</string>
+    <string name="stat_closed_cap">已关闭</string>
+    <string name="stat_ms_cap">最近耗时</string>
+    <string name="stat_ms_unit">ms</string>
+    <string name="clear_stats_short">清空</string>
 </resources>

@@ -29,6 +29,10 @@ class UserPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_REWARD_EXIT, true)
         set(value) = prefs.edit().putBoolean(KEY_REWARD_EXIT, value).apply()
 
+    var uiThemeDark: Boolean
+        get() = prefs.getBoolean(KEY_UI_THEME_DARK, false)
+        set(value) = prefs.edit().putBoolean(KEY_UI_THEME_DARK, value).apply()
+
     fun loadRules(): RuleSet {
         val packages = if (targetMusicEnabled) {
             DefaultRules.SUPPORTED_TARGET_PACKAGES
@@ -59,5 +63,6 @@ class UserPreferences(context: Context) {
         private const val KEY_SPLASH_SKIP = "splash_skip_enabled"
         private const val KEY_JUMP_GUARD = "jump_guard_enabled"
         private const val KEY_REWARD_EXIT = "reward_exit_enabled"
+        private const val KEY_UI_THEME_DARK = "ui_theme_dark"
     }
 }

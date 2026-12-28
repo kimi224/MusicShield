@@ -65,8 +65,8 @@ gradlew.bat installRelease
 也可直接执行 `adb install -r app/build/outputs/apk/release/app-release.apk`。构建产物 `app-release.apk`（非 debuggable，默认用本机 debug 证书签名）输出在 `app/build/outputs/apk/release/`。
 
 3. 开启无障碍：
-   - 打开 MusicShield →「去开启无障碍服务」→ 点「MusicShield 广告自动关闭」→ 打开开关并允许。
-   - 若提示“受限制的设置”或开关灰色点不动：点 MusicShield 里的「应用详情 / 放行受限设置」→ 应用详情页右上角「⋮」→「允许受限制的设置」，再回去开启。
+   - 打开 MusicShield → 右上角「设置」→「去开启」（或「无障碍设置」）→ 点「MusicShield 广告自动关闭」→ 打开开关并允许。
+   - 若提示“受限制的设置”或开关灰色点不动：在 MusicShield 的「设置」里点「应用详情」→ 应用详情页右上角「⋮」→「允许受限制的设置」，再回去开启。
    - ColorOS 16 实测说明：`adb shell appops set ... ACCESS_RESTRICTED_SETTINGS allow` 与 `pm grant ... WRITE_SECURE_SETTINGS` 均被系统拒绝（shell 无对应权限）；开发者调试时可用 ADB 合并写 `settings put secure enabled_accessibility_services`（先读取原值合并，切勿覆盖其他无障碍服务）和 `settings put secure accessibility_enabled 1` 启用。
 4. **首次绑定可能有延迟**：侧载后首次绑定可能被 ColorOS 安全扫描延迟数分钟（本次实测首次约 4.7 分钟才回调 `onServiceConnected`）；首次信任建立后，后续开关切换或覆盖安装的重绑定通常在 **3 秒内**完成。
 
@@ -80,7 +80,7 @@ gradlew.bat installRelease
 - **原因**：在 ColorOS 上从多任务划掉卡片属于**强制停止（Force Stop）**（实测系统日志为 `Force stopping io.github.kimi224.musicshield ...: o-stop(40)`）。Android 安全机制会在应用被强杀后**自动撤销它的无障碍授权**（实测强杀后 39ms 内系统即删除授权并把 `accessibility_enabled` 置为 0）。
   - 被强杀后的应用处于系统 stopped 状态，收不到开机广播、跑不了任何后台代码；无 Root 下也拿不到 `WRITE_SECURE_SETTINGS` 权限，因此**它无法自己复活并重开无障碍**（这是系统故意防恶意软件的机制）。
 - **人工介入步骤（约 30 秒）**：
-  1. 点开 **MusicShield** → 点「**去开启无障碍服务**」；
+  1. 点开 **MusicShield** → 右上角「**设置**」→「**去开启**」（服务已启用时为「无障碍设置」）；
   2. 点进「**MusicShield 广告自动关闭**」，重新打开开关，在系统确认框点「允许」；
   3. 若开关点不动（受限制的设置）：按上一节方法在应用详情里「允许受限制的设置」后再打开；
   4. 开启后**直接按 Home 键或返回键回桌面**，不要进多任务划它。
@@ -99,7 +99,7 @@ adb shell settings put secure accessibility_enabled 1
 - **现象**：开关已经开了，但 MusicShield 第一行不是“服务运行中”，而是“已在设置中启用，服务尚未绑定”。
 - **原因与处理**：
   1. **先看是否首次绑定的安全扫描延迟**：首次侧载绑定 ColorOS 可能要数分钟。让 MusicShield 保持在前台等一会儿，**退出 MusicShield 页面再重新点进来**看状态。
-     - 注意：当前版本第一行“无障碍状态”只在进入或切回页面（`onResume`）时刷新一次，**停留在页面上不会自动变字**；需要退出重进或切出去再切回来确认最新状态。
+     - 注意：当前版本在「设置」弹层里实时显示无障碍状态（前台每 0.4 秒自动刷新一次），打开弹层稍等片刻即可看到最新状态。
   2. **超过 5 分钟仍未绑定**：到系统无障碍设置里把「MusicShield 广告自动关闭」开关**关掉再打开**一次；若仍不行，**重启一次手机**（重启后系统会为所有已授权的无障碍服务自动重新绑定，不需要插电脑）。
 
 ### 场景 3：预防被后台清理误杀（一次配置，长期省心）
@@ -112,7 +112,9 @@ adb shell settings put secure accessibility_enabled 1
 
 MusicShield 设置页的所有开关都是**即时热生效**（写入 SharedPreferences 后服务立刻重载规则），人工介入不需要重启手机或重装：
 
-| 遇到的实际情况 | 手动操作（打开 MusicShield 切换对应开关） |
+下表开关均在 MusicShield 右上角「**设置**」弹层内（行内显示简短标签，点「防护规则」右侧 ⓘ 可查看完整原始说明）。
+
+| 遇到的实际情况 | 手动操作（打开 MusicShield「设置」弹层切换对应开关） |
 | --- | --- |
 | 想自己看免费畅听广告领听歌时长，不想被直接点 × 关掉 | 临时关闭「**直接关闭免费畅听弹窗（点 ×）**」，看完后再开回；也可直接关闭总开关「**目标应用：音乐**」 |
 | 开屏“跳过”在某个新页面上误点了正常按钮 | 关闭「**自动点击开屏“跳过”**」，保留其他防护 |
@@ -159,7 +161,7 @@ app/src/main/java/io/github/kimi224/musicshield/
 ├── rules/         # RuleModels / DefaultRules（声明式规则参数）
 ├── service/       # ShieldAccessibilityService / WindowScanner / AndroidActionSink / ScreenBoundsProvider 等
 ├── stats/         # ActionHistory（仅内存环形记录）
-└── ui/            # MainActivity（轻量原生 View 设置页）
+└── ui/            # MainActivity（唱机入口主界面、浅暗主题切换、底部设置弹层）
 ```
 
 ## 已知自用低风险边界（明确接受）

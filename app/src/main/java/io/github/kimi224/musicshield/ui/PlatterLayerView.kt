@@ -27,7 +27,6 @@ internal object TurntableGeo {
 internal class PlatterLayerView(context: Context) : View(context) {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val rectArc = android.graphics.RectF()
     private var p: UiPalette = UiPalette.Light
     private var discShader: Shader? = null
     private var sheenShader: Shader? = null
@@ -93,22 +92,6 @@ internal class PlatterLayerView(context: Context) : View(context) {
         strokePaint.color = 0x1AFFFFFF
         strokePaint.strokeWidth = 1.5f
         canvas.drawCircle(cx, cy, r - 1f, strokePaint)
-
-        if (p.dark) {
-            fillPaint.color = p.labelInk
-            canvas.drawCircle(cx, cy - r * (61f / TurntableGeo.RADIUS), r * (2.1f / TurntableGeo.RADIUS), fillPaint)
-            fillPaint.color = p.accent
-            canvas.drawCircle(cx + r * (118f / TurntableGeo.RADIUS), cy, r * (1.8f / TurntableGeo.RADIUS), fillPaint)
-        } else {
-            fillPaint.color = p.labelInk
-            canvas.drawCircle(cx, cy - r * (61f / TurntableGeo.RADIUS), r * (3.1f / TurntableGeo.RADIUS), fillPaint)
-            strokePaint.color = p.accent
-            strokePaint.strokeWidth = r * (2.8f / TurntableGeo.RADIUS)
-            strokePaint.strokeCap = Paint.Cap.ROUND
-            rectArc.set(cx - r * (117f / TurntableGeo.RADIUS), cy - r * (117f / TurntableGeo.RADIUS),
-                cx + r * (117f / TurntableGeo.RADIUS), cy + r * (117f / TurntableGeo.RADIUS))
-            canvas.drawArc(rectArc, -6f, 12f, false, strokePaint)
-        }
     }
 
     override fun onDetachedFromWindow() {

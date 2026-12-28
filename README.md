@@ -17,14 +17,14 @@
 
 - 下载入口：<https://github.com/kimi224/MusicShield/releases/latest>
 - 附件说明：
-  - `MusicShield-v0.1.0.apk`：安装包（非 debuggable 构建，约 0.67 MB）
+  - `MusicShield-v0.2.0.apk`：安装包（非 debuggable 构建，约 0.67 MB）
   - `SHA256SUMS.txt`：安装包的 SHA-256 校验值
 
 **安装与校验方法**：
-1. 手机浏览器打开上面的链接下载 `MusicShield-v0.1.0.apk`，点击安装（首次需允许浏览器“安装未知来源应用”）。
+1. 手机浏览器打开上面的链接下载 `MusicShield-v0.2.0.apk`，点击安装（首次需允许浏览器“安装未知来源应用”）。
 2. （可选）核对下载文件完整性：
-   - Windows PowerShell：`(Get-FileHash .\MusicShield-v0.1.0.apk -Algorithm SHA256).Hash.ToLower()`，与 `SHA256SUMS.txt` 内容对比；
-   - macOS / Linux：`sha256sum MusicShield-v0.1.0.apk`，与 `SHA256SUMS.txt` 内容对比。
+   - Windows PowerShell：`(Get-FileHash .\MusicShield-v0.2.0.apk -Algorithm SHA256).Hash.ToLower()`，与 `SHA256SUMS.txt` 内容对比；
+   - macOS / Linux：`sha256sum MusicShield-v0.2.0.apk`，与 `SHA256SUMS.txt` 内容对比。
 3. **签名与覆盖安装注意（重要）**：本 Release 附带的预编译 APK 使用**作者本机 debug 证书签名**，仅为了方便作者个人手机同签名覆盖升级（不是应用商店正式签名证书）。如果其他用户之后自己拉源码用自己电脑打包（`gradlew assembleDebug` 或默认 `assembleRelease`），你电脑生成的 debug 证书与作者不同，**不能直接覆盖安装本 Release 包**——需要先卸载本 Release 包再安装你自己打的包（卸载会清除开关设置，无障碍服务也需要重新开启）。追求完全自主可控的用户建议直接看下一节从源码构建。
 
 ## 真机与构建基线

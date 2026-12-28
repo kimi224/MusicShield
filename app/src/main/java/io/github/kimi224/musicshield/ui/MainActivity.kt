@@ -3,165 +3,176 @@ package io.github.kimi224.musicshield.ui
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Insets
+import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.widget.Button
-import android.widget.Switch
-import android.widget.TextView
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.widget.FrameLayout
 import android.widget.Toast
 import io.github.kimi224.musicshield.R
 import io.github.kimi224.musicshield.config.UserPreferences
 import io.github.kimi224.musicshield.rules.DefaultRules
 import io.github.kimi224.musicshield.service.ShieldAccessibilityService
-import io.github.kimi224.musicshield.stats.ActionHistory
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class MainActivity : Activity() {
     private lateinit var prefs: UserPreferences
-    private lateinit var tvServiceStatus: TextView
-    private lateinit var tvStatsSummary: TextView
-    private lateinit var tvHistory: TextView
+    private lateinit var palette: UiPalette
+    private lateinit var rootFrame: FrameLayout
+    private lateinit var screen: MainScreenBuilder
+    private var settingsDialog: SettingsSheetDialog? = null
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var lastRenderedVersion: Long = -1L
-    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     private val uiTicker = object : Runnable {
         override fun run() {
-            renderStats()
+            renderStatus()
             mainHandler.postDelayed(this, 400L)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
-        applySystemBarInsets()
         prefs = UserPreferences(this)
-
-        tvServiceStatus = findViewById(R.id.tvServiceStatus)
-        tvStatsSummary = findViewById(R.id.tvStatsSummary)
-        tvHistory = findViewById(R.id.tvHistory)
-
-        setupSwitches()
-        setupButtons()
+        palette = if (prefs.uiThemeDark) UiPalette.Dark else UiPalette.Light
+        rootFrame = FrameLayout(this)
+        setContentView(rootFrame)
+        screen = MainScreenBuilder(this).apply { buildInto(rootFrame, prefs.uiThemeDark) }
+        applySystemBarInsets()
+        applyPalette()
+        screen.turntable.setOnClickListener { launchMusic() }
+        screen.themeToggle.setOnClickListener { toggleTheme() }
+        screen.settingsBtn.setOnClickListener { openSettingsSheet() }
         renderStatus()
-        renderStats()
     }
 
     private fun applySystemBarInsets() {
-        val root = findViewById<android.widget.ScrollView>(R.id.rootScroll)
-        root.setOnApplyWindowInsetsListener { v, insets ->
-            val pair = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                readModernInsets(insets)
-            } else {
-                readLegacyInsets(insets)
-            }
-            v.setPadding(v.paddingLeft, pair.first, v.paddingRight, pair.second)
+        rootFrame.setOnApplyWindowInsetsListener { _, insets ->
+            val r = readSystemBarInsets(insets)
+            screen.contentColumn.setPadding(r.left, r.top, r.right, r.bottom)
             insets
         }
+        rootFrame.requestApplyInsets()
     }
 
-    @android.annotation.TargetApi(android.os.Build.VERSION_CODES.R)
-    private fun readModernInsets(insets: android.view.WindowInsets): Pair<Int, Int> {
-        val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
-        return bars.top to bars.bottom
+    private fun readSystemBarInsets(insets: WindowInsets): Rect {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val i: Insets = insets.getInsets(WindowInsets.Type.systemBars())
+            return Rect(i.left, i.top, i.right, i.bottom)
+        }
+        @Suppress("DEPRECATION")
+        return Rect(
+            insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+            insets.systemWindowInsetRight, insets.systemWindowInsetBottom
+        )
     }
-
-    @Suppress("DEPRECATION")
-    private fun readLegacyInsets(insets: android.view.WindowInsets): Pair<Int, Int> =
-        insets.systemWindowInsetTop to insets.systemWindowInsetBottom
 
     override fun onResume() {
         super.onResume()
+        screen.turntable.onScreenResume()
         renderStatus()
-        renderStats()
         mainHandler.post(uiTicker)
     }
 
     override fun onPause() {
         mainHandler.removeCallbacks(uiTicker)
+        screen.turntable.onScreenPause()
         super.onPause()
     }
 
-    private fun setupSwitches() {
-        val swTarget = findViewById<Switch>(R.id.swTargetMusic)
-        val swPromo = findViewById<Switch>(R.id.swPromoModal)
-        val swSplash = findViewById<Switch>(R.id.swSplashSkip)
-        val swJump = findViewById<Switch>(R.id.swJumpGuard)
-        val swReward = findViewById<Switch>(R.id.swRewardExit)
-
-        swTarget.isChecked = prefs.targetMusicEnabled
-        swPromo.isChecked = prefs.promoModalEnabled
-        swSplash.isChecked = prefs.splashSkipEnabled
-        swJump.isChecked = prefs.jumpGuardEnabled
-        swReward.isChecked = prefs.rewardExitEnabled
-
-        swTarget.setOnCheckedChangeListener { _, isChecked -> prefs.targetMusicEnabled = isChecked }
-        swPromo.setOnCheckedChangeListener { _, isChecked -> prefs.promoModalEnabled = isChecked }
-        swSplash.setOnCheckedChangeListener { _, isChecked -> prefs.splashSkipEnabled = isChecked }
-        swJump.setOnCheckedChangeListener { _, isChecked -> prefs.jumpGuardEnabled = isChecked }
-        swReward.setOnCheckedChangeListener { _, isChecked -> prefs.rewardExitEnabled = isChecked }
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(uiTicker)
+        settingsDialog?.let {
+            if (it.isShowing) it.dismiss()
+        }
+        settingsDialog = null
+        rootFrame.animate().cancel()
+        rootFrame.scaleX = 1f
+        rootFrame.scaleY = 1f
+        rootFrame.translationY = 0f
+        super.onDestroy()
     }
 
-    private fun setupButtons() {
-        findViewById<Button>(R.id.btnAccessibilitySettings).setOnClickListener {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    private fun toggleTheme() {
+        prefs.uiThemeDark = !prefs.uiThemeDark
+        palette = if (prefs.uiThemeDark) UiPalette.Dark else UiPalette.Light
+        screen.themeToggle.setDark(prefs.uiThemeDark, animate = true)
+        applyPalette()
+        renderStatus()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyPalette() {
+        rootFrame.setBackgroundColor(palette.bg)
+        window.statusBarColor = palette.bg
+        window.navigationBarColor = palette.bg
+        screen.brandView.setTextColor(palette.ink)
+        screen.themeToggle.applyPalette(palette)
+        screen.themeToggle.background = rippleBox(this, palette, palette.iconBg, 11, palette.iconBorder)
+        screen.settingsBtn.imageTintList = ColorStateList.valueOf(palette.ink)
+        screen.settingsBtn.background = rippleBox(this, palette, palette.iconBg, 11, palette.iconBorder)
+        val badgeBg = circleBox(palette.warn)
+        badgeBg.setStroke(this.dp(1), palette.bg)
+        screen.alertBadge.background = badgeBg
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (palette.dark) 0 else mask, mask)
         }
-        findViewById<Button>(R.id.btnAppSettings).setOnClickListener {
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.parse("package:$packageName")
-            }
-            startActivity(intent)
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = if (palette.dark) {
+            0
+        } else {
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         }
-        findViewById<Button>(R.id.btnOpenMusic).setOnClickListener {
-            val target = packageManager.getLaunchIntentForPackage(DefaultRules.TARGET_MUSIC_PACKAGE)
-            if (target != null) {
-                startActivity(target)
-            } else {
-                Toast.makeText(this, R.string.toast_target_not_installed, Toast.LENGTH_SHORT).show()
-            }
-        }
-        findViewById<Button>(R.id.btnClearStats).setOnClickListener {
-            ActionHistory.clear()
-            renderStats()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
         }
     }
 
     private fun renderStatus() {
         val enabled = isAccessibilityEnabledInSettings()
-        val connected = isServiceConnectedViaSystem()
-        tvServiceStatus.text = when {
-            enabled && connected -> getString(R.string.status_enabled_connected)
-            enabled -> getString(R.string.status_enabled_not_bound)
-            else -> getString(R.string.status_disabled)
-        }
+        val connected = ShieldAccessibilityService.isServiceInstanceConnected()
+        val level = UiStatusModel.level(enabled, connected)
+        val tone = UiStatusModel.ledTone(level, prefs.targetMusicEnabled)
+        screen.turntable.applyPalette(palette, tone)
+        screen.alertBadge.visibility = if (UiStatusModel.showAlertBadge(level)) View.VISIBLE else View.GONE
+        settingsDialog?.refreshContent(level)
     }
 
-    private fun renderStats() {
-        val version = ActionHistory.version
-        if (version == lastRenderedVersion) return
-        lastRenderedVersion = version
+    private fun openSettingsSheet() {
+        if (settingsDialog?.isShowing == true) return
+        val dialog = SettingsSheetDialog(
+            this, prefs, palette,
+            onAccessibilityClick = {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            },
+            onAppDetailsClick = {
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                startActivity(intent)
+            },
+            onDialogDismissed = { settingsDialog = null }
+        )
+        settingsDialog = dialog
+        dialog.showSheet()
+        renderStatus()
+    }
 
-        val lastDismissText = if (ActionHistory.lastDismissMs >= 0L) {
-            getString(R.string.stats_ms_value, ActionHistory.lastDismissMs)
+    private fun launchMusic() {
+        val target = packageManager.getLaunchIntentForPackage(DefaultRules.TARGET_MUSIC_PACKAGE)
+        if (target != null) {
+            startActivity(target)
         } else {
-            getString(R.string.stats_ms_none)
-        }
-        tvStatsSummary.text = getString(R.string.stats_summary_format, ActionHistory.closedCount, lastDismissText)
-
-        val items = ActionHistory.snapshot().take(10)
-        tvHistory.text = if (items.isEmpty()) {
-            getString(R.string.history_empty)
-        } else {
-            items.joinToString("\n") { entry ->
-                val time = timeFormat.format(Date(entry.timestampMs))
-                getString(R.string.history_row_format, "$time · ${entry.label}", entry.detail)
-            }
+            Toast.makeText(this, R.string.toast_target_not_installed, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -170,11 +181,7 @@ class MainActivity : Activity() {
             ?: return false
         val myPackage = packageName
         return raw.split(':').any { token ->
-            val component = ComponentName.unflattenFromString(token)
-            component?.packageName == myPackage
+            ComponentName.unflattenFromString(token)?.packageName == myPackage
         }
     }
-
-    private fun isServiceConnectedViaSystem(): Boolean =
-        ShieldAccessibilityService.isServiceInstanceConnected()
 }

@@ -1,65 +1,108 @@
 package io.github.kimi224.musicshield.ui
 
-import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.Canvas
 import android.util.AttributeSet
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.animation.PathInterpolator
 import android.widget.Button
+import android.widget.FrameLayout
 import io.github.kimi224.musicshield.R
 
 internal class TurntableView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
-) : View(context, attrs) {
-    private val painter = TurntablePainter(context)
-    private var palette: UiPalette = UiPalette.Light
+) : FrameLayout(context, attrs) {
+    private val sleeveLayer = SleeveLayerView(context)
+    private val platterLayer = PlatterLayerView(context)
+    private val overlayLayer = TurntableOverlayView(context)
     private var tone: LedTone = LedTone.OK
-    private var armDeg = 0f
-    private var spinDeg = 0f
-    private var pressScale = 1f
 
-    private var armAnimator: ValueAnimator? = null
-    private var scaleAnimator: ValueAnimator? = null
-    private var spinAnimator: ValueAnimator? = null
+    private var armDeg = 0f
+    private var pressScale = 1f
+    private var platterDeg = 0f
+    private var spinVelocity = 0f
+    private var launchBoost = 0f
+    private var loopRunning = false
+    private var lastFrameNanos = 0L
     private var trackingTouch = false
+
+    private val motion = HeroMotionAnimator()
+    private val choreographer: Choreographer = Choreographer.getInstance()
+    private val cruiseSpeedDegPerSec = 360f / 14f
+
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!loopRunning) return
+            val dt = if (lastFrameNanos == 0L) 0f else
+                ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            lastFrameNanos = frameTimeNanos
+            spinVelocity += (cruiseSpeedDegPerSec - spinVelocity) * (1f - kotlin.math.exp(-dt * 4f))
+            val boostSpeed = if (launchBoost > 0f) {
+                launchBoost = (launchBoost - dt).coerceAtLeast(0f)
+                190f * (launchBoost / 0.65f)
+            } else {
+                0f
+            }
+            platterDeg = (platterDeg + (spinVelocity + boostSpeed) * dt) % 360f
+            platterLayer.rotation = platterDeg
+            if (loopRunning) choreographer.postFrameCallback(this)
+        }
+    }
 
     init {
         isClickable = true
         isFocusable = true
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         contentDescription = context.getString(R.string.btn_open_music)
         filterTouchesWhenObscured = true
+        clipChildren = false
+        addView(sleeveLayer)
+        addView(platterLayer)
+        addView(overlayLayer)
     }
 
     fun applyPalette(p: UiPalette, newTone: LedTone) {
-        palette = p
+        sleeveLayer.palette = p
+        platterLayer.applyPalette(p)
+        overlayLayer.palette = p
+        overlayLayer.tone = newTone
         tone = newTone
-        invalidate()
+        overlayLayer.invalidate()
     }
 
-    fun resetToRest(animate: Boolean) {
-        spinDeg %= 360f
-        if (!animate) {
-            armAnimator?.cancel()
-            scaleAnimator?.cancel()
-            spinAnimator?.cancel()
-            armDeg = 0f
-            pressScale = 1f
-            invalidate()
-            return
+    fun onScreenResume() {
+        spinVelocity = 0f
+        lastFrameNanos = 0L
+        motion.animateArm(armDeg, TurntableGeo.IDLE_ARM_DEG, 850L) {
+            armDeg = it
+            overlayLayer.armDeg = it
+            overlayLayer.invalidate()
         }
-        startAnim(CH_ARM, armDeg, 0f, 380L, easeOut) { armDeg = it }
-        startAnim(CH_SCALE, pressScale, 1f, 280L, easeOut) { pressScale = it }
+        motion.animateScale(pressScale, 1f, 300L) { applyPressScale(it) }
+        if (ValueAnimator.areAnimatorsEnabled() && !loopRunning) {
+            loopRunning = true
+            choreographer.postFrameCallback(frameCallback)
+        }
+    }
+
+    fun onScreenPause() {
+        loopRunning = false
+        choreographer.removeFrameCallback(frameCallback)
+        lastFrameNanos = 0L
+        motion.cancelAll()
     }
 
     fun playLaunchAnimation() {
-        startAnim(CH_ARM, armDeg, TurntableGeo.LAND_ANGLE_DEG, 560L, easeOut) { armDeg = it }
-        startAnim(CH_SPIN, spinDeg, spinDeg + 160f, 1150L, spinInterpolator) { spinDeg = it }
+        motion.animateArm(armDeg, TurntableGeo.LAND_ANGLE_DEG, 480L) {
+            armDeg = it
+            overlayLayer.armDeg = it
+            overlayLayer.invalidate()
+        }
+        motion.animateScale(pressScale, 1f, 140L) { applyPressScale(it) }
+        if (loopRunning) launchBoost = 0.65f
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -68,13 +111,18 @@ internal class TurntableView @JvmOverloads constructor(
         setMeasuredDimension(desired, desired)
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val scale = minOf(width, height) / TurntableGeo.SPACE
-        canvas.save()
-        canvas.scale(scale, scale)
-        painter.draw(canvas, scale, palette, tone, armDeg, spinDeg, pressScale)
-        canvas.restore()
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        val scale = width / TurntableGeo.SPACE
+        sleeveLayer.layout(0, 0, width, height)
+        overlayLayer.layout(0, 0, width, height)
+        val side = (2f * TurntableGeo.RADIUS * scale).toInt()
+        val pl = (TurntableGeo.CX * scale - side / 2f).toInt()
+        val pt = (TurntableGeo.CY * scale - side / 2f).toInt()
+        platterLayer.pivotX = side / 2f
+        platterLayer.pivotY = side / 2f
+        platterLayer.layout(pl, pt, pl + side, pt + side)
+        platterLayer.rotation = platterDeg
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -84,7 +132,7 @@ internal class TurntableView @JvmOverloads constructor(
                 if (!isInsideVinyl(event.x, event.y)) return false
                 trackingTouch = true
                 isPressed = true
-                animateToPressed(true)
+                setTouchPose(18f, 0.976f, 120L)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -92,7 +140,7 @@ internal class TurntableView @JvmOverloads constructor(
                 val inside = isInsideVinyl(event.x, event.y)
                 if (isPressed != inside) {
                     isPressed = inside
-                    animateToPressed(inside)
+                    setTouchPose(if (inside) 18f else TurntableGeo.IDLE_ARM_DEG, if (inside) 0.976f else 1f, 140L)
                 }
                 return true
             }
@@ -101,13 +149,13 @@ internal class TurntableView @JvmOverloads constructor(
                 val fire = isPressed && isInsideVinyl(event.x, event.y)
                 trackingTouch = false
                 isPressed = false
-                if (fire) performClick() else animateToPressed(false)
+                if (fire) performClick() else animateBackToIdle()
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
                 trackingTouch = false
                 isPressed = false
-                animateToPressed(false)
+                animateBackToIdle()
                 return true
             }
         }
@@ -124,69 +172,41 @@ internal class TurntableView @JvmOverloads constructor(
         super.onInitializeAccessibilityNodeInfo(info)
         info.className = Button::class.java.name
         info.isClickable = true
-        val clickAction = AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK
-        if (!info.actionList.contains(clickAction)) info.addAction(clickAction)
+        val action = AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK
+        if (!info.actionList.contains(action)) info.addAction(action)
+    }
+
+    private fun animateBackToIdle() {
+        setTouchPose(TurntableGeo.IDLE_ARM_DEG, 1f, 220L)
+    }
+
+    private fun setTouchPose(targetArm: Float, targetScale: Float, duration: Long) {
+        motion.animateArm(armDeg, targetArm, duration) {
+            armDeg = it
+            overlayLayer.armDeg = it
+            overlayLayer.invalidate()
+        }
+        motion.animateScale(pressScale, targetScale, duration) { applyPressScale(it) }
+    }
+
+    private fun applyPressScale(value: Float) {
+        pressScale = value
+        platterLayer.scaleX = value
+        platterLayer.scaleY = value
+        overlayLayer.labelScale = value
+        overlayLayer.invalidate()
     }
 
     private fun isInsideVinyl(x: Float, y: Float): Boolean {
-        val scale = minOf(width, height) / TurntableGeo.SPACE
+        val scale = width / TurntableGeo.SPACE
         val dx = x / scale - TurntableGeo.CX
         val dy = y / scale - TurntableGeo.CY
         val r = TurntableGeo.RADIUS + 8f
         return dx * dx + dy * dy <= r * r
     }
 
-    private fun animateToPressed(pressed: Boolean) {
-        if (pressed) {
-            startAnim(CH_ARM, armDeg, 10f, 120L, easeOut) { armDeg = it }
-            startAnim(CH_SCALE, pressScale, 0.976f, 120L, easeOut) { pressScale = it }
-        } else {
-            startAnim(CH_ARM, armDeg, 0f, 220L, easeOut) { armDeg = it }
-            startAnim(CH_SCALE, pressScale, 1f, 220L, easeOut) { pressScale = it }
-        }
-    }
-
-    private fun startAnim(
-        channel: Int,
-        from: Float,
-        to: Float,
-        duration: Long,
-        interpolator: TimeInterpolator,
-        setter: (Float) -> Unit
-    ) {
-        when (channel) {
-            CH_ARM -> armAnimator?.cancel()
-            CH_SCALE -> scaleAnimator?.cancel()
-            else -> spinAnimator?.cancel()
-        }
-        val anim = ValueAnimator.ofFloat(from, to).apply {
-            this.duration = duration
-            this.interpolator = interpolator
-            addUpdateListener {
-                setter(it.animatedValue as Float)
-                invalidate()
-            }
-            start()
-        }
-        when (channel) {
-            CH_ARM -> armAnimator = anim
-            CH_SCALE -> scaleAnimator = anim
-            else -> spinAnimator = anim
-        }
-    }
-
     override fun onDetachedFromWindow() {
-        armAnimator?.cancel()
-        scaleAnimator?.cancel()
-        spinAnimator?.cancel()
+        onScreenPause()
         super.onDetachedFromWindow()
-    }
-
-    private companion object {
-        const val CH_ARM = 1
-        const val CH_SCALE = 2
-        const val CH_SPIN = 3
-        val easeOut = PathInterpolator(0.23f, 1f, 0.32f, 1f)
-        val spinInterpolator = PathInterpolator(0.18f, 0.72f, 0.22f, 1f)
     }
 }

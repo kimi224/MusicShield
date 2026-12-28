@@ -3,30 +3,14 @@ package io.github.kimi224.musicshield.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.RadialGradient
 import android.graphics.RectF
-import android.graphics.Shader
-import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.util.TypedValue
+import android.view.View
 import io.github.kimi224.musicshield.R
 
-internal object TurntableGeo {
-    const val SPACE = 360f
-    const val CX = 194f
-    const val CY = 226f
-    const val RADIUS = 128f
-    const val PIVOT_X = 326f
-    const val PIVOT_Y = 24f
-    const val PIVOT_LOCAL_X = 84f
-    const val PIVOT_LOCAL_Y = 24f
-    const val TIP_LOCAL_X = 76f
-    const val TIP_LOCAL_Y = 170f
-    const val LAND_ANGLE_DEG = 31f
-}
-
-internal class TurntablePainter(private val context: Context) {
-    private val artwork = TurntableArtwork()
+/** Static-over-platter drawing: upright label, tonearm and status LED. Redraws only when arm/label state changes. */
+internal class TurntableOverlayView(context: Context) : View(context) {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -36,74 +20,39 @@ internal class TurntablePainter(private val context: Context) {
     private val rect = RectF()
     private val titleTypeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
     private val subTypeface = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
-    private var unitScale = 1f
 
-    fun draw(
-        canvas: Canvas,
-        unitScale: Float,
-        palette: UiPalette,
-        tone: LedTone,
-        armDeg: Float,
-        spinDeg: Float,
-        pressScale: Float
-    ) {
-        this.unitScale = unitScale
-        artwork.drawSleeve(canvas, palette)
-        artwork.drawVinylShadow(canvas, palette)
-        drawRotatingDisc(canvas, palette, spinDeg, pressScale)
+    var palette: UiPalette = UiPalette.Light
+    var tone: LedTone = LedTone.OK
+    var armDeg: Float = 0f
+    var labelScale: Float = 1f
+    var unitScale: Float = 1f
+
+    init {
+        isClickable = false
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val scale = minOf(width, height) / TurntableGeo.SPACE
+        unitScale = scale
+        canvas.save()
+        canvas.scale(scale, scale)
         drawLabel(canvas, palette)
         drawTonearm(canvas, armDeg)
         drawLed(canvas, palette, tone)
-    }
-
-    private fun drawRotatingDisc(canvas: Canvas, p: UiPalette, spinDeg: Float, pressScale: Float) {
-        val cx = TurntableGeo.CX
-        val cy = TurntableGeo.CY
-        val r = TurntableGeo.RADIUS * pressScale
-        canvas.save()
-        canvas.rotate(spinDeg, cx, cy)
-
-        fillPaint.shader = RadialGradient(cx, cy, r, p.vinylInner, p.vinylOuter, Shader.TileMode.CLAMP)
-        canvas.drawCircle(cx, cy, r, fillPaint)
-        fillPaint.shader = null
-
-        val s = p.sheen
-        fillPaint.shader = SweepGradient(
-            cx, cy,
-            intArrayOf(0x00000000, s, 0x00000000, 0x00000000, s, 0x00000000, 0x00000000),
-            floatArrayOf(0f, .09f, .23f, .5f, .59f, .73f, 1f)
-        )
-        canvas.drawCircle(cx, cy, r, fillPaint)
-        fillPaint.shader = null
         canvas.restore()
-
-        strokePaint.style = Paint.Style.STROKE
-        strokePaint.strokeWidth = 0.85f
-        strokePaint.color = p.groove
-        var gr = 55f
-        while (gr <= 123f) {
-            canvas.drawCircle(cx, cy, gr, strokePaint)
-            gr += 2.8f
-        }
-        strokePaint.color = p.sheen
-        strokePaint.strokeWidth = 1f
-        for (trackR in floatArrayOf(70f, 92f, 112f)) {
-            canvas.drawCircle(cx, cy, trackR, strokePaint)
-        }
-        strokePaint.color = 0x1AFFFFFF
-        strokePaint.strokeWidth = 1f
-        canvas.drawCircle(cx, cy, r - 0.8f, strokePaint)
     }
 
     private fun drawLabel(canvas: Canvas, p: UiPalette) {
         val cx = TurntableGeo.CX
         val cy = TurntableGeo.CY
+        val r = 53f * labelScale
         fillPaint.color = p.labelBg
-        canvas.drawCircle(cx, cy, 53f, fillPaint)
+        canvas.drawCircle(cx, cy, r, fillPaint)
         strokePaint.style = Paint.Style.STROKE
         strokePaint.strokeWidth = 1f
         strokePaint.color = 0x38FFFFFF
-        canvas.drawCircle(cx, cy, 51.8f, strokePaint)
+        canvas.drawCircle(cx, cy, r - 1.2f, strokePaint)
 
         textPaint.shader = null
         textPaint.style = Paint.Style.FILL
@@ -111,30 +60,30 @@ internal class TurntablePainter(private val context: Context) {
         textPaint.textSize = spToVirtual(14.5f)
         textPaint.letterSpacing = 0.05f
         textPaint.color = p.labelInk
-        canvas.drawText(context.getString(R.string.btn_open_music), cx, cy - 8f, textPaint)
+        canvas.drawText(context.getString(R.string.btn_open_music), cx, cy - 8f * labelScale, textPaint)
 
         fillPaint.color = p.bg
-        canvas.drawCircle(cx, cy + 14f, 3.4f, fillPaint)
+        canvas.drawCircle(cx, cy + 14f * labelScale, 3.4f, fillPaint)
         strokePaint.color = 0x55000000
         strokePaint.strokeWidth = 1.2f
-        canvas.drawCircle(cx, cy + 14f, 4.4f, strokePaint)
+        canvas.drawCircle(cx, cy + 14f * labelScale, 4.4f, strokePaint)
 
         textPaint.typeface = subTypeface
         textPaint.textSize = spToVirtual(7.5f)
         textPaint.letterSpacing = 0.04f
         textPaint.color = p.labelInk
         textPaint.alpha = 232
-        canvas.drawText("MusicShield", cx, cy + 31f, textPaint)
+        canvas.drawText("MusicShield", cx, cy + 31f * labelScale, textPaint)
         textPaint.alpha = 255
     }
 
-    private fun drawTonearm(canvas: Canvas, armDeg: Float) {
+    private fun drawTonearm(canvas: Canvas, deg: Float) {
         val px = TurntableGeo.PIVOT_X
         val py = TurntableGeo.PIVOT_Y
         val tipX = px + (TurntableGeo.TIP_LOCAL_X - TurntableGeo.PIVOT_LOCAL_X)
         val tipY = py + (TurntableGeo.TIP_LOCAL_Y - TurntableGeo.PIVOT_LOCAL_Y)
         canvas.save()
-        canvas.rotate(armDeg, px, py)
+        canvas.rotate(deg, px, py)
 
         strokePaint.style = Paint.Style.STROKE
         strokePaint.strokeCap = Paint.Cap.ROUND
@@ -182,13 +131,13 @@ internal class TurntablePainter(private val context: Context) {
         canvas.restore()
     }
 
-    private fun drawLed(canvas: Canvas, p: UiPalette, tone: LedTone) {
-        val color = when (tone) {
+    private fun drawLed(canvas: Canvas, p: UiPalette, t: LedTone) {
+        val color = when (t) {
             LedTone.OK -> p.ok
             LedTone.WARN -> p.warn
             LedTone.MUTED -> p.faint
         }
-        if (tone != LedTone.MUTED) {
+        if (t != LedTone.MUTED) {
             fillPaint.color = color
             fillPaint.alpha = 34
             canvas.drawCircle(297f, 41f, 8.5f, fillPaint)

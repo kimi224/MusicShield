@@ -17,14 +17,14 @@
 
 - 下载入口：<https://github.com/kimi224/MusicShield/releases/latest>
 - 附件说明：
-  - `MusicShield-v0.2.0.apk`：安装包（非 debuggable 构建，约 0.67 MB）
+  - [MusicShield-v0.2.1.apk](https://github.com/kimi224/MusicShield/releases/download/v0.2.1/MusicShield-v0.2.1.apk)（Release 构建，约 712 KiB）
   - `SHA256SUMS.txt`：安装包的 SHA-256 校验值
 
 **安装与校验方法**：
-1. 手机浏览器打开上面的链接下载 `MusicShield-v0.2.0.apk`，点击安装（首次需允许浏览器“安装未知来源应用”）。
+1. 手机浏览器打开上面的链接下载 `MusicShield-v0.2.1.apk`，点击安装（首次需允许浏览器“安装未知来源应用”）。
 2. （可选）核对下载文件完整性：
-   - Windows PowerShell：`(Get-FileHash .\MusicShield-v0.2.0.apk -Algorithm SHA256).Hash.ToLower()`，与 `SHA256SUMS.txt` 内容对比；
-   - macOS / Linux：`sha256sum MusicShield-v0.2.0.apk`，与 `SHA256SUMS.txt` 内容对比。
+   - 在 Windows PowerShell 中运行 `(Get-FileHash .\MusicShield-v0.2.1.apk -Algorithm SHA256).Hash.ToLower()`，与 `SHA256SUMS.txt` 内容对比。
+   - 在 macOS 或 Linux 中运行 `shasum -a 256 MusicShield-v0.2.1.apk`，与 `SHA256SUMS.txt` 内容对比。
 3. **签名与覆盖安装注意（重要）**：本 Release 附带的预编译 APK 使用**作者本机 debug 证书签名**，仅为了方便作者个人手机同签名覆盖升级（不是应用商店正式签名证书）。如果其他用户之后自己拉源码用自己电脑打包（`gradlew assembleDebug` 或默认 `assembleRelease`），你电脑生成的 debug 证书与作者不同，**不能直接覆盖安装本 Release 包**——需要先卸载本 Release 包再安装你自己打的包（卸载会清除开关设置，无障碍服务也需要重新开启）。追求完全自主可控的用户建议直接看下一节从源码构建。
 
 ## 真机与构建基线
@@ -37,7 +37,9 @@
 ## 行为说明
 
 1. **免费畅听弹窗（直接点 ×）**：先找可见且 bounds 合法的强锚点（`id/btnChangeAuto`）或可见文本锚点（如“关闭自动倒计时”“后看视频”“再看一条广告”等），用可见弹窗内容节点构成弹窗包络，只在包络范围内按优先级匹配候选关闭 ID（`id/close`、`id/ivClose`、`id/ivCloseCongratulation`、`id/btnCancel`、`id/btnClose`、`id/ibClose`），且要求目标节点面积 ≤ 屏幕 12%。仅对前台活跃/聚焦窗口生效。
-2. **开屏“跳过”**：只在屏幕四角窄带内匹配“跳过/跳过广告/跳过 N/3s跳过”等文本，且窗口需有广告上下文（开屏/广告 SDK Activity 类名、skip 类资源 ID 或“广告”角标之一）；排除新手引导等无广告上下文的“跳过”，排除激励类 Activity（类名含 `Reward`）及带激励任务文案的窗口。优先 `ACTION_CLICK`，非可点节点在 `bounds` 中心注入手势（绝不使用写死坐标）。
+2. **开屏“跳过”** 优先在屏幕四角识别“跳过”“跳过广告”“跳过 N”“3s跳过”等文字，同时检查开屏或广告 SDK 页面、跳过控件 ID 或“广告”角标。排除无广告标志的新手引导、激励视频和奖励任务。
+   - 从 v0.2.1 起，文字匹配失败时，已适配的音乐开屏页还会查找左上角唯一可点击的圆形倒计时控件。若系统只报告普通 `android.view.View`，还必须确认按钮右侧紧邻、同一行的音乐会员入口。会员入口只用于判断布局。点击前重新检查活动窗口、控件身份、尺寸和位置。控件不明确时放弃点击。
+   - 开屏页出现后约 3.6 秒内最多补扫 7 次，覆盖按钮晚于页面加载的情况。点击、离开页面或服务中断时停止补扫。只根据实时控件定位，完全没有可用节点的广告仍需手动跳过。
 3. **动作执行二次活体验证（点击目标与校验目标分离）**：`targetNodeIndex` 是执行 `ACTION_CLICK` 的窄可点节点，`verifyNodeIndex` 是候选关闭/跳过子节点本身。执行前分别 `refresh()` 并核对可见/可用、身份、中心偏差（≤40px）与手势点包含关系；任一失效返回 `TARGET_CHANGED` 走新鲜重扫，**绝不向旧坐标盲点手势**。
 4. **防跳转哨兵（Jump Guard）**：单 incident 状态机（`IDLE -> VERIFYING -> BACK_PENDING -> IDLE`），同一事件最多一次 BACK、一次拉回升级，定时器按单调 `incidentId` 失效；启动警戒窗（10s）与关闭后警戒窗（6s）使用独立截止时间。
    - 先验证**真实前台窗口包名与类名**，不在事件层盲目返回；
@@ -144,7 +146,7 @@ MusicShield 设置页的所有开关都是**即时热生效**（写入 SharedPre
 - **不跨线程传节点**：`onAccessibilityEvent` 在主线程仅提取字符串、windowId、整型坐标并立即回收 `event.source`；手势回调只把 Boolean 投递到 worker 线程。
 - **窄祖先点击约束**：只有面积 ≤ 目标 3 倍、宽度 ≤ 3 倍的可点击祖先才用于 `ACTION_CLICK`；全屏广告容器绝不会被当作关闭按钮。
 - **按 windowId 隔离的 Activity 类名缓存**：仅记录 Activity 形态类名（忽略 `Dialog`/`FrameLayout` 等容器），按 `windowId` 关联窗口，避免弹窗事件污染底层 Activity 判断。
-- **中断与重扫安全**：`onInterrupt` 递增 `generation` 并暂停，取消全部待执行重扫直到下一次目标 `WINDOW_STATE`；重扫单令牌合并，在场验证以 2.5s TTL 强制清理，**无永久自旋**。
+- **中断与重扫安全** `onInterrupt` 取消开屏补扫与点击验证，直到下一次目标 `WINDOW_STATE`。点击验证合并重复请求，2.5 秒后清理过期记录。
 - **诚实指标**：只统计自动化真正发出动作且在 TTL 内连续消失 ≥60ms 的目标，不把用户手动关闭记为服务成果；统计与记录仅存内存（`allowBackup=false`），不持久化屏幕文本或截图。
 
 ## 目录结构（按功能分包，单文件 ≤230 行）
@@ -153,8 +155,8 @@ MusicShield 设置页的所有开关都是**即时热生效**（写入 SharedPre
 app/src/main/java/io/github/kimi224/musicshield/
 ├── action/        # ActionLimiter（冷却、次数与全局频率限制）
 ├── config/        # UserPreferences（SharedPreferences 开关与热更新）
-├── detector/      # PromoModalDetector / SplashSkipDetector / RewardExitDetector / AdDetector（纯 Kotlin）
-├── engine/        # EngineCoordinator / ActionDispatcher / GuardCoordinator / EnginePorts / SafetyFilters
+├── detector/      # PromoModalDetector / SplashSkipDetector / SplashCountdown / RewardExitDetector / AdDetector
+├── engine/        # EngineCoordinator / ScanScheduler / ActionDispatcher / GuardCoordinator / EnginePorts / SafetyFilters
 ├── guard/         # JumpGuard（纯单 incident 状态机）
 ├── model/         # NodeData / WindowSnapshot / RuleMatch（纯数据模型）
 ├── monitor/       # AttemptVerificationTracker（TTL 有界在场验证）

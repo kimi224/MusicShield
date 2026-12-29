@@ -52,6 +52,63 @@ class EngineCoordinatorTest {
         cy: Int = -1,
     ) = engine.onServiceEvent(kind, packageName, cls, windowId, viewId, cx, cy)
 
+    private fun lateCircle(windowId: Int = 1) = Fixtures.window(
+        windowId = windowId,
+        nodes = listOf(Fixtures.node(
+            0, -1, className = "com.byazt.am.TTCountdownViewForCircle", clickable = true,
+            left = 48, top = 315, right = 168, bottom = 435,
+        )),
+    )
+
+    @Test
+    fun `late splash button is detected even with no new content event`() {
+        ev(EventKind.WINDOW_STATE, cls = "com.allsaints.music.ui.splash.SplashActivity")
+        scheduler.advanceBy(1_250L)
+        assertTrue(actionSink.calls.isEmpty())
+        windowSource.snapshots = listOf(lateCircle())
+        actionSink.onCloseEffect = { windowSource.snapshots = emptyList() }
+        scheduler.advanceBy(900L)
+        assertEquals("splash_circle", actionSink.calls.single().ruleId)
+        assertEquals(1, ActionHistory.closedCount)
+        assertEquals(0, actionSink.backCount)
+    }
+
+    @Test
+    fun `splash probes expire and never follow another window`() {
+        val cls = "com.allsaints.music.SplashDefaultActivity"
+        ev(EventKind.WINDOW_STATE, cls = cls)
+        scheduler.advanceBy(3_000L)
+        ev(EventKind.WINDOW_STATE, cls = cls)
+        scheduler.advanceBy(1_100L)
+        windowSource.snapshots = listOf(lateCircle())
+        scheduler.advanceBy(5_000L)
+        assertTrue(actionSink.calls.isEmpty())
+        windowSource.snapshots = emptyList()
+        ev(EventKind.WINDOW_STATE, cls = cls, windowId = 2)
+        windowSource.snapshots = listOf(lateCircle(3).copy(activityClass = cls))
+        scheduler.advanceBy(1_000L)
+        assertTrue(actionSink.calls.isEmpty())
+    }
+
+    @Test
+    fun `splash probes stop on interruption user click leaving or disabling the rule`() {
+        val cls = "com.allsaints.music.ui.splash.SplashActivity"
+        val cancel = listOf<() -> Unit>(
+            { engine.onInterrupt() },
+            { ev(EventKind.VIEW_CLICKED, viewId = "com.heytap.music:id/free_vip_layout") },
+            { ev(EventKind.WINDOW_STATE, packageName = "com.android.launcher") },
+            { engine.updateRules(Fixtures.rules.copy(splash = Fixtures.rules.splash.copy(enabled = false))) },
+        )
+        for (cancelProbe in cancel) {
+            windowSource.snapshots = emptyList()
+            ev(EventKind.WINDOW_STATE, cls = cls)
+            cancelProbe()
+            windowSource.snapshots = listOf(lateCircle())
+            scheduler.advanceBy(5_000L)
+            assertTrue(actionSink.calls.isEmpty())
+        }
+    }
+
     @Test
     fun `promo modal closes immediately and records verified latency`() {
         windowSource.snapshots = listOf(Fixtures.promoModalWindow(windowId = 7))

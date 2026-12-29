@@ -4,6 +4,9 @@ enum class RuleKind { PROMO_MODAL, SPLASH_SKIP, REWARD_EXIT }
 
 enum class ClickMethod { ACTION_CLICK, GESTURE_CENTER, GLOBAL_BACK }
 
+/** Extra identity required to revalidate a textless splash button before acting. */
+data class CountdownIdentity(val className: String, val adjacentViewId: String?)
+
 /**
  * Immutable action plan.
  * [targetNodeIndex] receives ACTION_CLICK (candidate itself or narrow clickable wrapper).
@@ -28,6 +31,7 @@ data class RuleMatch(
     val gestureY: Int = (top + bottom) / 2,
     val allowGestureFallback: Boolean = true,
     val activityClass: String? = null,
+    val countdown: CountdownIdentity? = null,
 ) {
     val centerX: Int get() = (left + right) / 2
     val centerY: Int get() = (top + bottom) / 2

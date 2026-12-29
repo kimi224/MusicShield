@@ -42,7 +42,7 @@ class SplashSkipDetector {
                     isInCornerBand(node.centerX, node.centerY, cfg, screen)
             }
             .minByOrNull { it.area }
-            ?: return null
+            ?: return SplashCountdown.detect(window, screen)
 
         val narrowClick = SafetyFilters.findNarrowClickableIndex(window.nodes, best)
         val actionIndex = if (best.clickable) best.index else (narrowClick ?: best.index)

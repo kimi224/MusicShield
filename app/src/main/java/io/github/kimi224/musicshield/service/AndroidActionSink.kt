@@ -79,7 +79,13 @@ class AndroidActionSink(
         actionNode: AccessibilityNodeInfo,
         verifyNode: AccessibilityNodeInfo,
         match: RuleMatch,
-    ): Boolean = isCandidateValid(verifyNode, match) && isActionWrapperValid(actionNode, match)
+    ): Boolean {
+        if (match.countdown != null) {
+            // Only the original button may receive this click, never a parent or adjacent view.
+            return actionNode === verifyNode && service.isLiveCountdown(verifyNode, match, screenSize)
+        }
+        return isCandidateValid(verifyNode, match) && isActionWrapperValid(actionNode, match)
+    }
 
     /** Candidate close/skip node: checks identity, center proximity and gesture point containment. */
     private fun isCandidateValid(node: AccessibilityNodeInfo, match: RuleMatch): Boolean {

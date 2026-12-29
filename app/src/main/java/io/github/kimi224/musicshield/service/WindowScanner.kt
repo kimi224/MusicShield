@@ -5,10 +5,13 @@ import android.graphics.Rect
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import io.github.kimi224.musicshield.detector.SplashCountdown
 import io.github.kimi224.musicshield.engine.ForegroundWindow
 import io.github.kimi224.musicshield.engine.WindowSource
 import io.github.kimi224.musicshield.model.NodeData
+import io.github.kimi224.musicshield.model.RuleMatch
 import io.github.kimi224.musicshield.model.WindowSnapshot
+import io.github.kimi224.musicshield.rules.DefaultRules
 
 /**
  * Android window-tree scanner. Strict package allowlist on root nodes before any traversal,
@@ -124,25 +127,7 @@ class WindowScanner(private val service: AccessibilityService) : WindowSource {
         if (SystemClock.uptimeMillis() > deadlineMs) return
 
         val myIndex = out.size
-        val rect = Rect()
-        node.getBoundsInScreen(rect)
-        out.add(
-            NodeData(
-                index = myIndex,
-                parentIndex = parentIndex,
-                viewId = node.viewIdResourceName,
-                text = node.text?.toString(),
-                contentDescription = node.contentDescription?.toString(),
-                className = node.className?.toString(),
-                clickable = node.isClickable,
-                enabled = node.isEnabled,
-                visible = node.isVisibleToUser,
-                left = rect.left,
-                top = rect.top,
-                right = rect.right,
-                bottom = rect.bottom,
-            ),
-        )
+        out.add(node.snapshot(myIndex, parentIndex))
 
         val childCount = try { node.childCount } catch (t: Throwable) { 0 }
         for (i in 0 until childCount) {
@@ -162,14 +147,65 @@ class WindowScanner(private val service: AccessibilityService) : WindowSource {
         emptyList()
     }
 
-    private fun recycleQuietly(node: AccessibilityNodeInfo?) {
-        if (node == null) return
-        try { node.recycle() } catch (t: Throwable) { /* already recycled */ }
-    }
-
     companion object {
         private const val MAX_NODES_PER_WINDOW = 500
         private const val MAX_DEPTH = 22
         private const val TOTAL_SCAN_BUDGET_MS = 25L
+    }
+}
+
+/** Use the same fields during initial detection and the last live check before a click. */
+private fun AccessibilityNodeInfo.snapshot(index: Int, parentIndex: Int): NodeData {
+    val rect = Rect()
+    getBoundsInScreen(rect)
+    return NodeData(
+        index = index,
+        parentIndex = parentIndex,
+        viewId = viewIdResourceName,
+        text = text?.toString(),
+        contentDescription = contentDescription?.toString(),
+        className = className?.toString(),
+        clickable = isClickable,
+        enabled = isEnabled,
+        visible = isVisibleToUser,
+        left = rect.left,
+        top = rect.top,
+        right = rect.right,
+        bottom = rect.bottom,
+    )
+}
+
+private fun recycleQuietly(node: AccessibilityNodeInfo?) {
+    if (node == null) return
+    try { node.recycle() } catch (t: Throwable) { /* already recycled */ }
+}
+
+internal fun AccessibilityService.isLiveCountdown(
+    node: AccessibilityNodeInfo,
+    match: RuleMatch,
+    screenSize: ScreenBoundsProvider,
+): Boolean {
+    val expected = match.countdown ?: return false
+    var active: AccessibilityNodeInfo? = null
+    var markers: List<AccessibilityNodeInfo> = emptyList()
+    try {
+        active = rootInActiveWindow ?: return false
+        val pkg = DefaultRules.TARGET_MUSIC_PACKAGE
+        if (active.windowId != match.windowId || active.packageName?.toString() != pkg) return false
+        val id = expected.adjacentViewId
+        if (id != null) markers = active.findAccessibilityNodeInfosByViewId(id).orEmpty()
+        val adjacent = markers.mapNotNull {
+            if (it.refresh() && it.windowId == match.windowId && it.packageName?.toString() == pkg) {
+                it.snapshot(-1, -1)
+            } else null
+        }
+        if (!node.refresh() || node.windowId != match.windowId || node.packageName?.toString() != pkg) return false
+        val button = node.snapshot(match.verifyNodeIndex, -1)
+        return SplashCountdown.matchesLive(match, button, adjacent, screenSize.current())
+    } catch (_: RuntimeException) {
+        return false
+    } finally {
+        markers.forEach(::recycleQuietly)
+        recycleQuietly(active)
     }
 }

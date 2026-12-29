@@ -1,5 +1,6 @@
 package io.github.kimi224.musicshield.engine
 import io.github.kimi224.musicshield.detector.AdDetector
+import io.github.kimi224.musicshield.detector.SplashCountdown
 import io.github.kimi224.musicshield.model.ScreenSize
 import io.github.kimi224.musicshield.rules.DefaultRules
 import io.github.kimi224.musicshield.rules.RuleSet
@@ -11,7 +12,7 @@ class EngineCoordinator(
     private val ownPackage: String,
     private val launcherPackages: Set<String>,
     private val clock: Clock,
-    private val scheduler: TaskScheduler,
+    scheduler: TaskScheduler,
     private val windowSource: WindowSource,
     private val actionSink: ActionSink,
     private val screenSize: () -> ScreenSize,
@@ -19,6 +20,7 @@ class EngineCoordinator(
     initialRules: RuleSet = DefaultRules.create(),
 ) {
     private val adDetector = AdDetector()
+    private val scans = ScanScheduler(clock, scheduler, ::isTargetForegroundNow, ::performScan)
     private val guardCoordinator = GuardCoordinator(
         ownPackage, launcherPackages, initialRules, clock, scheduler, windowSource, actionSink, logger,
     )
@@ -27,15 +29,15 @@ class EngineCoordinator(
         scheduler = scheduler,
         actionSink = actionSink,
         logger = logger,
-        rescanCallback = { delayMs -> scheduleRescan(delayMs) },
-        onAutomationAction = { lastAutomationActionMs = clock.nowMs() },
+        rescanCallback = scans::rescan,
+        onAutomationAction = {
+            lastAutomationActionMs = clock.nowMs()
+            scans.cancelSplash()
+        },
         onAdCloseAttempt = { guardCoordinator.onAdCloseAttempt(rules, clock.nowMs()) },
     )
     private var rules: RuleSet = initialRules
-    private var generation: Int = 0
     private var pausedUntilTargetWindow: Boolean = false
-    private var rescanToken: Long = 0L
-    private var rescanDueMs: Long = Long.MAX_VALUE
     private var lastContentScanMs: Long = 0L
     private var lastAutomationActionMs: Long = Long.MIN_VALUE
     private var lastTargetStateMs: Long = 0L
@@ -48,8 +50,7 @@ class EngineCoordinator(
     private val activityClassByWindowId = HashMap<Int, String>()
     fun updateRules(newRules: RuleSet) {
         rules = newRules
-        generation++
-        rescanDueMs = Long.MAX_VALUE
+        scans.reset()
         pausedUntilTargetWindow = false
         rewardUserInitiatedSession = false
         dispatcher.reset()
@@ -72,6 +73,7 @@ class EngineCoordinator(
             pausedUntilTargetWindow = false
         }
         if (kind == EventKind.VIEW_CLICKED) {
+            scans.cancelSplash()
             if (pkg !in rules.enabledPackages) {
                 if (pkg != ownPackage) guardCoordinator.onUserNavigatedOutside(rules)
                 return
@@ -84,6 +86,7 @@ class EngineCoordinator(
                 if (!isTargetForegroundNow()) return
                 lastTargetStateMs = now
                 onTargetWindowState(className, windowId, now)
+                scans.onTargetWindow(windowId, className, rules.splash.enabled && !rewardUserInitiatedSession)
                 performScan()
             } else {
                 val throttle = if (lastTargetStateMs > 0L && now - lastTargetStateMs < 20_000L) 60L else 200L
@@ -93,6 +96,7 @@ class EngineCoordinator(
                 }
             }
         } else {
+            if (kind == EventKind.WINDOW_STATE) scans.cancelSplash()
             if (pkg == "com.android.systemui" && className != null && isRecentsClass(className)) {
                 guardCoordinator.onUserNavigatedOutside(rules)
                 return
@@ -103,9 +107,7 @@ class EngineCoordinator(
         }
     }
     fun onInterrupt() {
-        generation++
-        rescanToken++
-        rescanDueMs = Long.MAX_VALUE
+        scans.reset()
         pausedUntilTargetWindow = true
         dispatcher.reset()
         guardCoordinator.onInterrupt()
@@ -155,7 +157,7 @@ class EngineCoordinator(
             -> promoSuppressUntilMs = now + rules.promoModal.userActionSuppressMs
         }
     }
-    private fun performScan() {
+    private fun performScan(splashWindowId: Int? = null) {
         val now = clock.nowMs()
         val windows = try {
             windowSource.scanTargetWindows(rules.enabledPackages, now)
@@ -171,13 +173,20 @@ class EngineCoordinator(
         val annotated = windows.map { w ->
             w.copy(activityClass = w.activityClass ?: activityClassByWindowId[w.windowId])
         }
+        val candidates = if (splashWindowId == null) annotated else annotated.filter {
+            it.windowId == splashWindowId && it.isActive && SplashCountdown.isSplashActivity(it.activityClass)
+        }
+        if (splashWindowId != null && candidates.isEmpty()) {
+            if (annotated.isNotEmpty()) scans.cancelSplash()
+            return
+        }
         val hasRewardWindow = annotated.any { isRewardClass(it.activityClass.orEmpty()) }
         if (!hasRewardWindow && rewardWindowFirstSeenMs > 0L && now - lastRewardWindowEventMs > 2_000L) {
             rewardWindowFirstSeenMs = 0L
         }
 
         val matches = adDetector.detectAll(
-            windows = annotated,
+            windows = candidates,
             rules = rules,
             screen = screenSize(),
             nowMs = now,
@@ -187,19 +196,6 @@ class EngineCoordinator(
             rewardUserInitiatedSession = rewardUserInitiatedSession,
         )
         dispatcher.onScanResult(adDetector.bestOf(matches), matches.map { it.signature }.toSet(), now)
-    }
-
-    private fun scheduleRescan(delayMs: Long) {
-        val due = clock.nowMs() + delayMs
-        if (rescanDueMs <= due) return
-        rescanDueMs = due
-        val gen = generation
-        val token = ++rescanToken
-        scheduler.schedule(delayMs) {
-            if (gen != generation || token != rescanToken) return@schedule
-            rescanDueMs = Long.MAX_VALUE
-            performScan()
-        }
     }
 
     private fun isTargetForegroundNow(): Boolean = try {

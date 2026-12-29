@@ -72,7 +72,9 @@ class ActionDispatcher(
                 val outcome = actionSink.executeClose(match) { completed ->
                     scheduler.schedule(0L) { onGestureFinished(completed, label, gen, token) }
                 }
-                logger.log("METRIC action label=$label outcome=$outcome method=${match.preferredMethod}")
+                logger.log(
+                    "METRIC action label=$label outcome=$outcome method=${match.preferredMethod} rule=${match.ruleId}",
+                )
                 gestureInFlight = outcome == ActionOutcome.GESTURE_DISPATCHED
                 when (outcome) {
                     ActionOutcome.ACTION_CLICK_OK,
